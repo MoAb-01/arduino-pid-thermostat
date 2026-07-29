@@ -1,4 +1,8 @@
 #include <TM1637Display.h>
+#include <EEPROM.h>
+#include <avr/wdt.h>
+
+
 #define NUMSAMPLES 50
 #define CLK 8
 #define DIO 9
@@ -132,6 +136,17 @@ const uint8_t SEG_ORDR[] = {
   SEG_E | SEG_G                                    // r 
 };
 
+
+
+const uint8_t SEG_ERROR[]
+{ //ERRR
+
+  SEG_A | SEG_D | SEG_E | SEG_F | SEG_G,           // E
+  SEG_C | SEG_D | SEG_E | SEG_G,                   // r
+  SEG_C | SEG_D | SEG_E | SEG_G,                   // r
+  SEG_C | SEG_D | SEG_E | SEG_G                    // r
+};
+
 const uint8_t SEG_BLANK[] = { 
   0x00, 0x00, 0x00, 0x00 
 };
@@ -155,70 +170,89 @@ void DrawScreen(char state)
   {
     display.setSegments(SEG_CTR);
     Serial.println("[SCREEN] Ctr");
-    delay(2000);
+    delayWithWatchdog(2000);
   }
 
   if(state == 'M')
   {
     display.setSegments(SEG_MENU);
     Serial.println("[SCREEN] MENU");
-    delay(2000);
+    delayWithWatchdog(2000);
   }
 
   if (state == 'T')
   {
     display.setSegments(SEG_TIME);
     Serial.println("[SCREEN] TIME");
-    delay(2000);
+    delayWithWatchdog(2000);
   }
 
   if (state == 'S') 
   {
     display.setSegments(SEG_SET);
     Serial.println("[SCREEN] SET");
-    delay(2000);
+    delayWithWatchdog(2000);
   }
 
   if(state == 'P')
   {
     display.setSegments(SEG_TEMP);
     Serial.println("[SCREEN] TEMP");
-    delay(2000);
+    delayWithWatchdog(2000);
   } 
 
   if(state == 'N')
   {
      display.setSegments(SEG_LINES);
      Serial.println("[SCREEN] LINES");
-     delay(2000);
+    delayWithWatchdog(2000);
   }
   
   if (state == 'E')  //EXIT 
   {
     display.setSegments(SEG_BLANK);
     Serial.println("[SCREEN] BLANK");
-    delay(2000);
+    delayWithWatchdog(2000);
+  }
+
+
+  if(state == 'e') //ERROR
+  {
+    display.setSegments(SEG_ERROR);
+    Serial.println("[SCREEN] ERROR");
+    delayWithWatchdog(2000);
   }
 
   if(state == 'D')
   {
     display.setSegments(SEG_DON);
     Serial.println("[SCREEN] DONE");
-    delay(2000);
+    delayWithWatchdog(2000);
   }
 
   if(state == 'O')
   {
     display.setSegments(SEG_ORDR);
     Serial.println("[SCREEN] ORDR");
-    delay(2000);
+    delayWithWatchdog(2000);
   }
 
   if (state == 'A')
   {
     display.setSegments(SEG_DASH);
     Serial.println("[SCREEN] DASH");
-    delay(5000); // 5 seconds wait
+    delayWithWatchdog(5000);
+  }
+}
+
+
+
+
+void delayWithWatchdog(unsigned long ms) {
+  unsigned long start = millis();
+  while (millis() - start < ms) {
+    wdt_reset(); // Keep resetting the watchdog during long waits
+    delay(10);
   }
 }
 
@@ -232,13 +266,13 @@ int Disp_Duration(char state,int time=0, int temp=0)
   {
     int combined = (time*100)+temp;
     display.showNumberDecEx(combined);
-    delay(5000);
+    delayWithWatchdog(5000);
   }
 
   else if(state == 'D')
   {
     DrawScreen('D');
-    delay(5000);
+    delayWithWatchdog(5000);
     display.clear();
   }
   return 0;
@@ -246,7 +280,18 @@ int Disp_Duration(char state,int time=0, int temp=0)
 
 void setup() {
   Serial.begin(9600);
-  
+  EEPROM.get(0,targetTemp);
+
+  //Edge case check if EEPROM
+  if(isnan(targetTemp) || targetTemp<0.0 || targetTemp>50.0 )
+  {
+    targetTemp = 22.0;
+  }
+
+
+  wdt_enable(WDTO_2S);  
+
+
   // ADAFRUIT REQUIREMENT: Connect 3.3V to AREF pin!
   analogReference(EXTERNAL); 
 
@@ -264,9 +309,6 @@ void setup() {
    //     Buttons inputs and confirmation          //
 // =================================================
 
-// =================================================
-   //     Buttons inputs and confirmation          //
-// =================================================
 
 int IO()
 {
@@ -302,7 +344,8 @@ int IO()
       else if (pyCommand == "OK") {
          display.setSegments(SEG_LINES);
          Serial.println("[SCREEN] ----"); 
-         delay(500);
+         delayWithWatchdog(500);
+         EEPROM.put(0, localTarget);
          input = false; // Exit the loop!
       }
     }
@@ -316,7 +359,7 @@ int IO()
          display.showNumberDec((int)localTarget); 
          Serial.print("[SCREEN] ");
          Serial.println(localTarget);
-         delay(250);
+         delayWithWatchdog(250);
       }
       else if (digitalRead(buttonDown) == LOW)
       {
@@ -325,7 +368,7 @@ int IO()
         display.showNumberDec((int)localTarget);
         Serial.print("[SCREEN] ");
         Serial.println(localTarget);
-        delay(250);
+        delayWithWatchdog(250);
       }
     }
 
@@ -335,10 +378,9 @@ int IO()
       {
          display.setSegments(SEG_LINES);
          Serial.println("[SCREEN] ----");
-         delay(500);
+         delayWithWatchdog(500);
          
-         while(digitalRead(buttonConfirm) == LOW) { delay(10); } 
-         
+         while(digitalRead(buttonConfirm) == LOW) {delayWithWatchdog(10);} 
          input = false; 
       }
     }
@@ -355,6 +397,9 @@ void loop() {
   static int time = 0;
   static int temp = 0;
   static unsigned long endTime = 0;
+
+
+  wdt_reset();
 
   if (step == 0) {
     Serial.println("[STATE] 0: Displaying Menu Header");
@@ -512,7 +557,7 @@ void loop() {
       //*****display.setSegments(SEG_DONE);
       //*****while(true) {
         // Infinite loop so nothing else is displayed until Arduino is restarted!
-        //***delay(1000); 
+        //***delayWithWatchdog(1000);
       //***}
     // }
   }
@@ -525,18 +570,18 @@ void loop() {
 float getTemperature(int pin) {
   uint8_t i;
   float average_adc = 0;
-
   // Take samples in a row to average out the USB voltage ripple
   for (i = 0; i < NUMSAMPLES; i++) {
     // INVERTED ADC: Flips the direction so heating increases the value
     average_adc += (1023.0 - analogRead(pin));
-    delay(10);
+    delayWithWatchdog(10);
+
   }
   average_adc /= NUMSAMPLES;
   
   if (average_adc <= 0) return 0; 
   if (average_adc >= 1023) return 999; 
-  
+
   // ==========================================
   // ADAFRUIT THERMISTOR LOGIC
   // ==========================================
@@ -569,6 +614,19 @@ float getTemperature(int pin) {
   float filteredTemp = (0.969 * yn1) + (0.0155 * temp) + (0.0155 * xn1);
   xn1 = temp;
   yn1 = filteredTemp;
+
+  // =================================================
+  //               Sensor Fault Detection         
+  // =================================================
+  // Operation Range: 0°C to 100°C
+  if (filteredTemp < 0.0 || filteredTemp > 100.0) // failure state
+  {
+    analogWrite(6, 0); // mosfet pin OFF
+    isRelayOn = false;
+    DrawScreen('E'); // display error to user (fixed casing)
+    Serial.println("[SCREEN] ERROR! Sensor Fault Detected"); // fixed casing
+    return -999.0; // fixed missing semicolon & return type
+  }
   
   return filteredTemp;
 }
